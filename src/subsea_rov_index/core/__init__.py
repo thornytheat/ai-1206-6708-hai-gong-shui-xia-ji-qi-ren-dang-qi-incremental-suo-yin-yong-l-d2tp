@@ -1,0 +1,41 @@
+"""Core persistence, error contracts, config hashing, and atomic export primitives."""
+
+from subsea_rov_index.core.rov_wal_store import (
+    ActiveEpochState,
+    InvalidIntervalError,
+    InvalidPayloadError,
+    PolicyWeightUnityError,
+    ReadonlyStorageError,
+    RovWalStore,
+    SnapshotLineageCycleError,
+    SnapshotNotFoundError,
+    StaleEpochVersionError,
+    SubseaRovError,
+    TombstoneRevokedError,
+    atomic_write_json,
+    compute_config_hash,
+    default_config_dir,
+    load_json_config,
+    utc_now_iso,
+    validate_ranking_weights_unity,
+)
+
+__all__ = [
+    "ActiveEpochState",
+    "InvalidIntervalError",
+    "InvalidPayloadError",
+    "PolicyWeightUnityError",
+    "ReadonlyStorageError",
+    "RovWalStore",
+    "SnapshotLineageCycleError",
+    "SnapshotNotFoundError",
+    "StaleEpochVersionError",
+    "SubseaRovError",
+    "TombstoneRevokedError",
+    "atomic_write_json",
+    "compute_config_hash",
+    "default_config_dir",
+    "load_json_config",
+    "utc_now_iso",
+    "validate_ranking_weights_unity",
+]

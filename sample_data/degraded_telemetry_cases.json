@@ -1,0 +1,104 @@
+{
+  "shuffled_alias_deltas": [
+    {
+      "hull_name": "HMS-02-TETHER",
+      "aliases": ["ROV-HMS-02"],
+      "slot_id": "SLOT-HMS02-NIGHT",
+      "seq": 10,
+      "depth_rating_m": 3200,
+      "deck_bay": "A-STERN-LARS",
+      "start_utc": "2026-06-09T00:00:00Z",
+      "end_utc": "2026-06-09T06:00:00Z",
+      "telemetry_vector": [100000.1, 100000.2, 50.0, 50.0],
+      "feature_metrics": {
+        "thruster_health": 100000.1,
+        "tether_margin": 50.0,
+        "crane_clearance": 0.85,
+        "ips_affinity": 0.70
+      },
+      "exposure_propensity": 0.92
+    },
+    {
+      "hull_name": "海马号-B",
+      "aliases": ["HMS-02-TETHER"],
+      "slot_id": "SLOT-HMS02-DAY",
+      "seq": 11,
+      "depth_rating_m": 3200,
+      "deck_bay": "A-STERN-LARS",
+      "start_utc": "2026-06-09T06:00:00Z",
+      "end_utc": "2026-06-09T12:00:00Z",
+      "telemetry_vector": [100000.3, 100000.4, 50.0, 50.0],
+      "feature_metrics": {
+        "thruster_health": 100000.3,
+        "tether_margin": 50.0,
+        "crane_clearance": 0.85,
+        "ips_affinity": 0.70
+      },
+      "exposure_propensity": 0.92
+    }
+  ],
+  "duplicate_and_stale_deltas": [
+    {
+      "hull_name": "ROV-HMS-02",
+      "aliases": [],
+      "slot_id": "SLOT-HMS02-DAY",
+      "seq": 11,
+      "depth_rating_m": 3200,
+      "deck_bay": "A-STERN-LARS",
+      "start_utc": "2026-06-09T06:00:00Z",
+      "end_utc": "2026-06-09T12:00:00Z",
+      "telemetry_vector": [100000.3, 100000.4, 50.0, 50.0],
+      "feature_metrics": {
+        "thruster_health": 100000.3,
+        "tether_margin": 50.0,
+        "crane_clearance": 0.85,
+        "ips_affinity": 0.70
+      },
+      "exposure_propensity": 0.92
+    },
+    {
+      "hull_name": "海马号-B",
+      "aliases": [],
+      "slot_id": "SLOT-HMS02-DAY",
+      "seq": 9,
+      "depth_rating_m": 3200,
+      "deck_bay": "A-STERN-LARS",
+      "start_utc": "2026-06-09T06:00:00Z",
+      "end_utc": "2026-06-09T12:00:00Z",
+      "telemetry_vector": [100000.3, 100000.4, 50.0, 50.0],
+      "feature_metrics": {
+        "thruster_health": 100000.3,
+        "tether_margin": 50.0,
+        "crane_clearance": 0.85,
+        "ips_affinity": 0.70
+      },
+      "exposure_propensity": 0.92
+    }
+  ],
+  "invalid_interval_delta": {
+    "hull_name": "ROV-HMS-02",
+    "aliases": [],
+    "slot_id": "SLOT-BAD-WIN",
+    "seq": 12,
+    "depth_rating_m": 3200,
+    "deck_bay": "A-STERN-LARS",
+    "start_utc": "2026-06-09T12:00:00Z",
+    "end_utc": "2026-06-09T12:00:00Z",
+    "telemetry_vector": [400.0, 900.0, 200.0, 0.9],
+    "feature_metrics": {
+      "thruster_health": 0.8,
+      "tether_margin": 0.8,
+      "crane_clearance": 0.8,
+      "ips_affinity": 0.8
+    },
+    "exposure_propensity": 0.5
+  },
+  "empty_pool_query": {
+    "min_depth_m": 4400,
+    "deck_bays": ["A-STERN-LARS"],
+    "start_utc": "2026-06-09T00:00:00Z",
+    "end_utc": "2026-06-09T06:00:00Z",
+    "target_telemetry": [420.0, 980.0, 215.0, 0.95],
+    "top_k": 5
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "swell_events": [
+    {
+      "hull_name": "ROV-DLW-01",
+      "slot_id": "SLOT-DLW01-MID",
+      "deck_bay": "B-PORT-CRANE",
+      "hs_meters": 3.1,
+      "tp_seconds": 8.4,
+      "cancel_seq": 501,
+      "revoked_at_utc": "2026-06-08T00:45:00Z",
+      "reason_code": "SWELL_HS_EXCEEDED"
+    },
+    {
+      "hull_name": "海马号-B",
+      "slot_id": "SLOT-HMS02-AM",
+      "deck_bay": "A-STERN-LARS",
+      "hs_meters": 3.9,
+      "tp_seconds": 10.2,
+      "cancel_seq": 502,
+      "revoked_at_utc": "2026-06-08T00:50:00Z",
+      "reason_code": "SWELL_HS_EXCEEDED"
+    }
+  ],
+  "resurrection_replay_attempt": {
+    "hull_name": "HMS-02-TETHER",
+    "aliases": ["海马号-B", "ROV-HMS-02"],
+    "slot_id": "SLOT-HMS02-AM",
+    "seq": 999,
+    "depth_rating_m": 3200,
+    "deck_bay": "A-STERN-LARS",
+    "start_utc": "2026-06-08T00:00:00Z",
+    "end_utc": "2026-06-08T06:00:00Z",
+    "telemetry_vector": [420.5, 980.0, 215.0, 0.94],
+    "feature_metrics": {
+      "thruster_health": 0.95,
+      "tether_margin": 0.88,
+      "crane_clearance": 0.91,
+      "ips_affinity": 0.82
+    },
+    "exposure_propensity": 0.92
+  }
+}

@@ -1,0 +1,109 @@
+{
+  "epoch_label": "south-china-sea-2026w23",
+  "alias_groups": [
+    ["海马号-B", "ROV-HMS-02", "HMS-02-TETHER"],
+    ["鲲鹏-4000", "ROV-KP-04", "KP04-UMBILICAL"],
+    ["深潜鲸-1", "ROV-DLW-01"],
+    ["海象工作级", "ROV-WAL-07"]
+  ],
+  "deltas": [
+    {
+      "hull_name": "海马号-B",
+      "aliases": ["ROV-HMS-02", "HMS-02-TETHER"],
+      "slot_id": "SLOT-HMS02-AM",
+      "seq": 101,
+      "depth_rating_m": 3200,
+      "deck_bay": "A-STERN-LARS",
+      "start_utc": "2026-06-08T00:00:00Z",
+      "end_utc": "2026-06-08T06:00:00Z",
+      "telemetry_vector": [420.5, 980.0, 215.0, 0.94],
+      "feature_metrics": {
+        "thruster_health": 0.95,
+        "tether_margin": 0.88,
+        "crane_clearance": 0.91,
+        "ips_affinity": 0.82
+      },
+      "exposure_propensity": 0.92
+    },
+    {
+      "hull_name": "ROV-HMS-02",
+      "aliases": ["海马号-B"],
+      "slot_id": "SLOT-HMS02-PM",
+      "seq": 102,
+      "depth_rating_m": 3200,
+      "deck_bay": "A-STERN-LARS",
+      "start_utc": "2026-06-08T14:00:00+08:00",
+      "end_utc": "2026-06-08T20:00:00+08:00",
+      "telemetry_vector": [418.0, 975.0, 214.0, 0.93],
+      "feature_metrics": {
+        "thruster_health": 0.93,
+        "tether_margin": 0.86,
+        "crane_clearance": 0.90,
+        "ips_affinity": 0.80
+      },
+      "exposure_propensity": 0.92
+    },
+    {
+      "hull_name": "鲲鹏-4000",
+      "aliases": ["ROV-KP-04", "KP04-UMBILICAL"],
+      "slot_id": "SLOT-KP04-DEEP",
+      "seq": 201,
+      "depth_rating_m": 4200,
+      "deck_bay": "C-STBD-MOONPOOL",
+      "start_utc": "2026-06-08T02:00:00Z",
+      "end_utc": "2026-06-08T10:00:00Z",
+      "telemetry_vector": [430.0, 1020.0, 222.0, 0.97],
+      "feature_metrics": {
+        "thruster_health": 0.98,
+        "tether_margin": 0.94,
+        "crane_clearance": 0.95,
+        "ips_affinity": 0.91
+      },
+      "exposure_propensity": 0.54
+    },
+    {
+      "hull_name": "深潜鲸-1",
+      "aliases": ["ROV-DLW-01"],
+      "slot_id": "SLOT-DLW01-MID",
+      "seq": 301,
+      "depth_rating_m": 2200,
+      "deck_bay": "B-PORT-CRANE",
+      "start_utc": "2026-06-08T01:00:00Z",
+      "end_utc": "2026-06-08T07:00:00Z",
+      "telemetry_vector": [390.0, 860.0, 198.0, 0.88],
+      "feature_metrics": {
+        "thruster_health": 0.84,
+        "tether_margin": 0.78,
+        "crane_clearance": 0.85,
+        "ips_affinity": 0.75
+      },
+      "exposure_propensity": 0.68
+    },
+    {
+      "hull_name": "海象工作级",
+      "aliases": ["ROV-WAL-07"],
+      "slot_id": "SLOT-WAL07-AUX",
+      "seq": 401,
+      "depth_rating_m": 1400,
+      "deck_bay": "D-AUX-DAVIT",
+      "start_utc": "2026-06-08T03:00:00Z",
+      "end_utc": "2026-06-08T09:00:00Z",
+      "telemetry_vector": [355.0, 740.0, 185.0, 0.81],
+      "feature_metrics": {
+        "thruster_health": 0.76,
+        "tether_margin": 0.70,
+        "crane_clearance": 0.72,
+        "ips_affinity": 0.69
+      },
+      "exposure_propensity": 0.31
+    }
+  ],
+  "default_query": {
+    "min_depth_m": 1800,
+    "deck_bays": ["A-STERN-LARS", "C-STBD-MOONPOOL", "B-PORT-CRANE"],
+    "start_utc": "2026-06-08T02:00:00Z",
+    "end_utc": "2026-06-08T06:00:00Z",
+    "target_telemetry": [425.0, 1000.0, 218.0, 0.96],
+    "top_k": 5
+  }
+}

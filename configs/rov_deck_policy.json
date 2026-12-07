@@ -1,0 +1,37 @@
+{
+  "policy_version": "2026.12.1",
+  "depth_tiers": [
+    {"tier_id": "SHELF_300", "min_depth_m": 0, "max_depth_m": 300},
+    {"tier_id": "SLOPE_1500", "min_depth_m": 300, "max_depth_m": 1500},
+    {"tier_id": "ABYSS_3000", "min_depth_m": 1500, "max_depth_m": 3000},
+    {"tier_id": "HADAL_4500", "min_depth_m": 3000, "max_depth_m": 4500}
+  ],
+  "deck_crane_bays": {
+    "A-STERN-LARS": {"max_tether_m": 4800, "position_propensity": 0.92},
+    "B-PORT-CRANE": {"max_tether_m": 3200, "position_propensity": 0.68},
+    "C-STBD-MOONPOOL": {"max_tether_m": 4500, "position_propensity": 0.54},
+    "D-AUX-DAVIT": {"max_tether_m": 1800, "position_propensity": 0.31}
+  },
+  "rrf_k": 60,
+  "rrf_weights": {
+    "inverted_segment": 0.55,
+    "thruster_cosine": 0.45
+  },
+  "ips_propensity_clip": {
+    "min_propensity": 0.15,
+    "max_propensity": 1.0
+  },
+  "ranking_feature_weights": {
+    "thruster_health": "0.3500",
+    "tether_margin": "0.2500",
+    "crane_clearance": "0.2000",
+    "ips_affinity": "0.2000"
+  },
+  "welford_eps": 1e-12,
+  "telemetry_dimensions": [
+    "thruster_bus_current_ma",
+    "umbilical_insulation_mohm",
+    "hydraulic_pressure_bar",
+    "gimbal_gyro_stability"
+  ]
+}

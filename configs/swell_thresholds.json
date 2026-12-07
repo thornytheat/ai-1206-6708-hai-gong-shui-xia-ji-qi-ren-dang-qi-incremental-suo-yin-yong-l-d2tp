@@ -1,0 +1,21 @@
+{
+  "swell_policy_version": "2026.12.swell-r2",
+  "default_max_hs_meters": 3.2,
+  "deck_bay_hs_limits": {
+    "A-STERN-LARS": 3.4,
+    "B-PORT-CRANE": 2.6,
+    "C-STBD-MOONPOOL": 3.8,
+    "D-AUX-DAVIT": 2.0
+  },
+  "peak_period_tp_sec_min": 5.5,
+  "peak_period_tp_sec_max": 16.0,
+  "auto_rollback_on_swell_breach": true,
+  "tombstone_immutable": true,
+  "max_retained_epochs": 32,
+  "cancellation_reason_codes": [
+    "SWELL_HS_EXCEEDED",
+    "LARS_RESONANCE_PERIOD",
+    "TETHER_SNAP_RISK",
+    "MASTER_ABORT_ORDER"
+  ]
+}

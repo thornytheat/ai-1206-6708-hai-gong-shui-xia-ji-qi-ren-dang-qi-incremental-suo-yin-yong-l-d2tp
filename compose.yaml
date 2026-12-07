@@ -1,0 +1,20 @@
+services:
+  subsea-rov-index:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      SRI_HOST: "0.0.0.0"
+      SRI_PORT: "8000"
+      SRI_DB_PATH: "/app/data/subsea_rov_index.sqlite3"
+      SRI_POLICY_PATH: "/app/configs/rov_deck_policy.json"
+      SRI_SWELL_PATH: "/app/configs/swell_thresholds.json"
+      SRI_EXPORT_DIR: "/app/data/exports"
+    ports:
+      - "19208:8000"
+    volumes:
+      - sri_index_data:/app/data
+    restart: unless-stopped
+
+volumes:
+  sri_index_data:
