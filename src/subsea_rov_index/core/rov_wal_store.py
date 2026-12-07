@@ -285,6 +285,52 @@ class RovWalStore:
                     payload_json TEXT NOT NULL,
                     created_at_utc TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS dispatch_orders (
+                    order_id TEXT PRIMARY KEY,
+                    idempotency_key TEXT NOT NULL UNIQUE,
+                    signer TEXT NOT NULL DEFAULT '',
+                    deck TEXT NOT NULL DEFAULT '',
+                    issued_at_utc TEXT NOT NULL,
+                    epoch_seq INTEGER NOT NULL,
+                    active_version INTEGER NOT NULL,
+                    config_hash TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'ISSUED',
+                    continuation_of TEXT NOT NULL DEFAULT '',
+                    reason_summary TEXT NOT NULL DEFAULT '',
+                    items_json TEXT NOT NULL,
+                    order_digest TEXT NOT NULL DEFAULT '',
+                    created_at_utc TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS order_adjudications (
+                    adjudication_id TEXT PRIMARY KEY,
+                    source_entry TEXT NOT NULL,
+                    trigger_cancel_seqs_json TEXT NOT NULL,
+                    event_count INTEGER NOT NULL DEFAULT 0,
+                    affected_order_count INTEGER NOT NULL DEFAULT 0,
+                    revoked_line_count INTEGER NOT NULL DEFAULT 0,
+                    retained_line_count INTEGER NOT NULL DEFAULT 0,
+                    report_json TEXT NOT NULL,
+                    created_at_utc TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS order_line_dispositions (
+                    disposition_id TEXT PRIMARY KEY,
+                    adjudication_id TEXT NOT NULL,
+                    order_id TEXT NOT NULL,
+                    canonical_hull_id TEXT NOT NULL,
+                    slot_id TEXT NOT NULL,
+                    deck_bay TEXT NOT NULL DEFAULT '',
+                    verdict TEXT NOT NULL,
+                    reason_code TEXT NOT NULL DEFAULT '',
+                    cancel_seq INTEGER,
+                    hs_meters REAL,
+                    tp_seconds REAL,
+                    tombstone_revoked_at_utc TEXT NOT NULL DEFAULT '',
+                    adjudicated_at_utc TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_order_dispositions_order
+                    ON order_line_dispositions(order_id);
+                CREATE INDEX IF NOT EXISTS idx_dispatch_orders_idem
+                    ON dispatch_orders(idempotency_key);
                 """
             )
             row = self._conn.execute("SELECT active_epoch FROM active_pointer WHERE id = 1").fetchone()
@@ -740,3 +786,242 @@ class RovWalStore:
                     }
                 )
             return result
+
+    # ------------------------------------------------------------------
+    # Signed dispatch order ledger (签派单 + 撤后处置)
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _order_row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "order_id": str(row["order_id"]),
+            "idempotency_key": str(row["idempotency_key"]),
+            "signer": str(row["signer"]),
+            "deck": str(row["deck"]),
+            "issued_at_utc": str(row["issued_at_utc"]),
+            "epoch_seq": int(row["epoch_seq"]),
+            "active_version": int(row["active_version"]),
+            "config_hash": str(row["config_hash"]),
+            "status": str(row["status"]),
+            "continuation_of": str(row["continuation_of"]),
+            "reason_summary": str(row["reason_summary"]),
+            "items": json.loads(str(row["items_json"])),
+            "order_digest": str(row["order_digest"]),
+            "created_at_utc": str(row["created_at_utc"]),
+        }
+
+    def sign_dispatch_order(
+        self,
+        record: dict[str, Any],
+    ) -> tuple[str, dict[str, Any]]:
+        """Atomically idempotent order signing with a commit-time tombstone guard.
+
+        The idempotency/order lookup and the swell-tombstone check run inside
+        one ``BEGIN IMMEDIATE`` transaction, so a cancellation committed by a
+        concurrent writer can never be missed by a sign-out that recalled its
+        candidates earlier.  Returns ``("INSERTED", row)`` or
+        ``("IDEMPOTENT_REPLAY", stored_row)``.
+        """
+        self._require_writable()
+        items = list(record.get("items") or [])
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE;")
+            try:
+                existing = self._conn.execute(
+                    "SELECT * FROM dispatch_orders WHERE idempotency_key = ? OR order_id = ?",
+                    (str(record["idempotency_key"]), str(record["order_id"])),
+                ).fetchone()
+                if existing is not None:
+                    self._conn.execute("COMMIT;")
+                    return "IDEMPOTENT_REPLAY", self._order_row_to_dict(existing)
+
+                blocked: list[dict[str, Any]] = []
+                for item in items:
+                    canonical_hull = str(item["canonical_hull_id"])
+                    slot_id = str(item["slot_id"])
+                    tomb = self._conn.execute(
+                        "SELECT cancel_seq, reason_code FROM swell_tombstones "
+                        "WHERE canonical_hull_id = ? AND slot_id = ?",
+                        (canonical_hull, slot_id),
+                    ).fetchone()
+                    if tomb is not None:
+                        blocked.append(
+                            {
+                                "canonical_hull_id": canonical_hull,
+                                "slot_id": slot_id,
+                                "cancel_seq": int(tomb["cancel_seq"]),
+                                "reason_code": str(tomb["reason_code"]),
+                            }
+                        )
+                if blocked:
+                    raise TombstoneRevokedError(
+                        "Cannot sign dispatch order: one or more lines are permanently "
+                        "revoked by confirmed swell cancellations.",
+                        {"blocked_items": blocked},
+                    )
+
+                now = utc_now_iso()
+                self._conn.execute(
+                    """
+                    INSERT INTO dispatch_orders
+                    (order_id, idempotency_key, signer, deck, issued_at_utc, epoch_seq,
+                     active_version, config_hash, status, continuation_of, reason_summary,
+                     items_json, order_digest, created_at_utc)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        str(record["order_id"]),
+                        str(record["idempotency_key"]),
+                        str(record.get("signer", "")),
+                        str(record.get("deck", "")),
+                        str(record["issued_at_utc"]),
+                        int(record["epoch_seq"]),
+                        int(record["active_version"]),
+                        str(record.get("config_hash", "")),
+                        str(record.get("status", "ISSUED")),
+                        str(record.get("continuation_of", "")),
+                        str(record.get("reason_summary", "")),
+                        json.dumps(items, sort_keys=True, ensure_ascii=False),
+                        str(record.get("order_digest", "")),
+                        now,
+                    ),
+                )
+                self._conn.execute("COMMIT;")
+                row = self._conn.execute(
+                    "SELECT * FROM dispatch_orders WHERE order_id = ?",
+                    (str(record["order_id"]),),
+                ).fetchone()
+                return "INSERTED", self._order_row_to_dict(row)
+            except Exception:
+                self._conn.execute("ROLLBACK;")
+                raise
+
+    def list_dispatch_orders(
+        self,
+        order_id: str | None = None,
+        idempotency_key: str | None = None,
+        slot_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM dispatch_orders ORDER BY rowid ASC"
+            ).fetchall()
+        result: list[dict[str, Any]] = []
+        for row in rows:
+            data = self._order_row_to_dict(row)
+            if order_id is not None and data["order_id"] != order_id:
+                continue
+            if idempotency_key is not None and data["idempotency_key"] != idempotency_key:
+                continue
+            if slot_id is not None and not any(
+                str(item.get("slot_id")) == slot_id for item in data["items"]
+            ):
+                continue
+            result.append(data)
+        return result
+
+    def get_dispatch_order(self, order_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM dispatch_orders WHERE order_id = ?",
+                (order_id,),
+            ).fetchone()
+        return self._order_row_to_dict(row) if row is not None else None
+
+    def save_order_adjudication(
+        self,
+        report: dict[str, Any],
+        dispositions: list[dict[str, Any]],
+    ) -> None:
+        self._require_writable()
+        with self._lock:
+            self._conn.execute("BEGIN IMMEDIATE;")
+            try:
+                self._conn.execute(
+                    """
+                    INSERT OR IGNORE INTO order_adjudications
+                    (adjudication_id, source_entry, trigger_cancel_seqs_json, event_count,
+                     affected_order_count, revoked_line_count, retained_line_count,
+                     report_json, created_at_utc)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        str(report["adjudication_id"]),
+                        str(report.get("source_entry", "SWELL_CANCEL_ENTRY")),
+                        json.dumps(list(report.get("trigger_cancel_seqs", [])), sort_keys=True),
+                        int(report.get("event_count", 0)),
+                        int(report.get("affected_order_count", len(report.get("orders", [])))),
+                        int(report.get("revoked_line_count", 0)),
+                        int(report.get("retained_line_count", 0)),
+                        json.dumps(report, sort_keys=True, ensure_ascii=False),
+                        str(report["created_at_utc"]),
+                    ),
+                )
+                for d in dispositions:
+                    self._conn.execute(
+                        """
+                        INSERT INTO order_line_dispositions
+                        (disposition_id, adjudication_id, order_id, canonical_hull_id, slot_id,
+                         deck_bay, verdict, reason_code, cancel_seq, hs_meters, tp_seconds,
+                         tombstone_revoked_at_utc, adjudicated_at_utc)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            str(d["disposition_id"]),
+                            str(d["adjudication_id"]),
+                            str(d["order_id"]),
+                            str(d["canonical_hull_id"]),
+                            str(d["slot_id"]),
+                            str(d.get("deck_bay", "")),
+                            str(d["verdict"]),
+                            str(d.get("reason_code", "")),
+                            d.get("cancel_seq"),
+                            d.get("hs_meters"),
+                            d.get("tp_seconds"),
+                            str(d.get("tombstone_revoked_at_utc", "")),
+                            str(d["adjudicated_at_utc"]),
+                        ),
+                    )
+                self._conn.execute("COMMIT;")
+            except Exception:
+                self._conn.execute("ROLLBACK;")
+                raise
+
+    def list_order_dispositions(self, order_id: str | None = None) -> list[dict[str, Any]]:
+        sql = (
+            "SELECT disposition_id, adjudication_id, order_id, canonical_hull_id, slot_id, "
+            "deck_bay, verdict, reason_code, cancel_seq, hs_meters, tp_seconds, "
+            "tombstone_revoked_at_utc, adjudicated_at_utc FROM order_line_dispositions"
+        )
+        params: tuple[Any, ...] = ()
+        if order_id is not None:
+            sql += " WHERE order_id = ?"
+            params = (order_id,)
+        sql += " ORDER BY rowid ASC"
+        with self._lock:
+            rows = self._conn.execute(sql, params).fetchall()
+        return [dict(r) for r in rows]
+
+    def list_order_adjudications(self) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT adjudication_id, source_entry, trigger_cancel_seqs_json, event_count, "
+                "affected_order_count, revoked_line_count, retained_line_count, report_json, "
+                "created_at_utc FROM order_adjudications ORDER BY rowid ASC"
+            ).fetchall()
+        result: list[dict[str, Any]] = []
+        for r in rows:
+            result.append(
+                {
+                    "adjudication_id": str(r["adjudication_id"]),
+                    "source_entry": str(r["source_entry"]),
+                    "trigger_cancel_seqs": json.loads(str(r["trigger_cancel_seqs_json"])),
+                    "event_count": int(r["event_count"]),
+                    "affected_order_count": int(r["affected_order_count"]),
+                    "revoked_line_count": int(r["revoked_line_count"]),
+                    "retained_line_count": int(r["retained_line_count"]),
+                    "report": json.loads(str(r["report_json"])),
+                    "created_at_utc": str(r["created_at_utc"]),
+                }
+            )
+        return result

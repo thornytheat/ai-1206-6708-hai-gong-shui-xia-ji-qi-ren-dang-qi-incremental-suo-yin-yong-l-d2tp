@@ -209,6 +209,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_seek.add_argument("--telemetry", default="420,980,215,0.95", help="4 comma-separated floats")
     p_seek.add_argument("--top-k", type=int, default=5, help="Maximum candidates")
 
+    p_sign = sub.add_parser("order-sign", help="Idempotently sign a multi-dive dispatch order from JSON file")
+    p_sign.add_argument("--db", required=True, help="SQLite DB path")
+    p_sign.add_argument("--input", required=True, help="Input sign-request JSON payload file")
+
+    p_orders = sub.add_parser("orders", help="Query signed dispatch orders and post-cancel dispositions")
+    p_orders.add_argument("--db", required=True, help="SQLite DB path")
+    p_orders.add_argument("--order-id", default=None, help="Filter by order id")
+    p_orders.add_argument("--slot", default=None, help="Filter by slot id")
+    p_orders.add_argument("--hull", default=None, help="Filter by hull name/alias")
+    p_orders.add_argument("--status", default=None, help="Filter adjudication status")
+
+    p_continue = sub.add_parser("order-continue", help="Issue continuation order for retainable lines")
+    p_continue.add_argument("--db", required=True, help="SQLite DB path")
+    p_continue.add_argument("--order-id", required=True, help="Original signed order id")
+    p_continue.add_argument("--idempotency-key", default=None, help="Optional retry idempotency key")
+
     return parser
 
 
@@ -255,6 +271,23 @@ def main(argv: Sequence[str] | None = None) -> int:
                             "target_telemetry": vec,
                             "top_k": args.top_k,
                         }
+                    )
+                elif args.command == "order-sign":
+                    payload = _load_json(args.input)
+                    result = engine.sign_dispatch_order_payload(payload)
+                elif args.command == "orders":
+                    result = engine.query_order_ledger_payload(
+                        {
+                            "order_id": args.order_id or "",
+                            "slot_id": args.slot or "",
+                            "hull_name": args.hull or "",
+                            "status": args.status or "",
+                        }
+                    )
+                elif args.command == "order-continue":
+                    result = engine.continue_dispatch_order_payload(
+                        args.order_id,
+                        {"idempotency_key": args.idempotency_key} if args.idempotency_key else {},
                     )
                 else:
                     parser.error(f"Unknown command {args.command}")

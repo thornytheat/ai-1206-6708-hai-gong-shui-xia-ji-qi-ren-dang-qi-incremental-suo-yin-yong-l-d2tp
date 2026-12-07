@@ -126,7 +126,7 @@ class TestEndToEndSubseaRov(unittest.TestCase):
 
                 code, routes = dispatch_request(engine, "GET", "/routes")
                 self.assertEqual(code, 200)
-                self.assertEqual(len(routes["routes"]), 8)
+                self.assertEqual(len(routes["routes"]), 15)
 
                 code, _ = dispatch_request(
                     engine,

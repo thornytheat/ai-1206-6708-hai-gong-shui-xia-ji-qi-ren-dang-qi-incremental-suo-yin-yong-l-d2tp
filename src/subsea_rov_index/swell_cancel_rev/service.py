@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
 
 from subsea_rov_index.core import RovWalStore, TombstoneRevokedError, default_config_dir, load_json_config
 from subsea_rov_index.dive_delta_ingest import DiveDeltaIngestService
@@ -26,6 +26,8 @@ class SwellCancelRevService:
         store: RovWalStore | None = None,
         ingest_service: DiveDeltaIngestService | None = None,
         swell_cfg: dict[str, Any] | None = None,
+        order_ledger: Any | None = None,
+        post_cancel_sink: Callable[[SwellEvaluationReport, list[dict[str, Any]]], Any] | None = None,
     ) -> None:
         self._store = store
         self._ingest = ingest_service or DiveDeltaIngestService(store=store)
@@ -35,6 +37,24 @@ class SwellCancelRevService:
             else load_json_config(default_config_dir() / "swell_thresholds.json")
         )
         self._memory_set = InMemoryTombstoneSet()
+        # Late-arriving sea-state records flow through this same cancel entry;
+        # the optional order ledger adjudicates already-signed dispatch orders.
+        # When a shared store is present but no ledger was injected, provision a
+        # store-backed ledger so cancel-triggered adjudication is available to
+        # direct service callers as well (they may own another ledger instance
+        # over the same store and will observe the persisted dispositions).
+        if order_ledger is None and store is not None:
+            from subsea_rov_index.dispatch_order import DispatchOrderLedger
+
+            order_ledger = DispatchOrderLedger(
+                store=store,
+                ingest_service=self._ingest,
+                swell_service=self,
+            )
+        self._order_ledger = order_ledger
+        self._post_cancel_sink = post_cancel_sink
+        self.last_order_adjudication: Any = None
+        self.order_adjudications: list[Any] = []
         if self._store is not None:
             for row in self._store.load_tombstones():
                 self._memory_set.record(
@@ -127,7 +147,7 @@ class SwellCancelRevService:
             )
 
         auto_rollback = bool(self._swell_cfg.get("auto_rollback_on_swell_breach", True)) and revoked > 0
-        return SwellEvaluationReport(
+        report = SwellEvaluationReport(
             epoch_seq=active_epoch,
             revoked_count=revoked,
             already_revoked_count=already,
@@ -135,6 +155,44 @@ class SwellCancelRevService:
             rollback_recommended=auto_rollback,
             outcomes=tuple(outcomes),
         )
+        self.last_order_adjudication = self._run_post_cancel_adjudication(report, raw_events)
+        if self.last_order_adjudication is not None:
+            self.order_adjudications.append(self.last_order_adjudication)
+        return report
+
+    def attach_order_ledger(self, order_ledger: Any) -> None:
+        """Attach the signed-order ledger so this cancel entry adjudicates orders."""
+        self._order_ledger = order_ledger
+
+    def set_post_cancel_sink(
+        self,
+        sink: Callable[[SwellEvaluationReport, list[dict[str, Any]]], Any],
+    ) -> None:
+        """Register a callback invoked once after each cancellation batch."""
+        self._post_cancel_sink = sink
+
+    def _run_post_cancel_adjudication(
+        self,
+        report: SwellEvaluationReport,
+        raw_events: list[dict[str, Any]],
+    ) -> Any:
+        """Drive post-cancel disposition of already-signed dispatch orders.
+
+        The order ledger is the preferred collaborator (duck-typed); a raw sink
+        callback is supported as well.  Adjudication failures must not mask the
+        already-committed tombstone result, so they propagate as domain errors
+        only when the caller explicitly drives the ledger itself; here the
+        ledger call is part of the cancel transaction boundary and exceptions
+        are allowed to surface to the HTTP/CLI caller.
+        """
+        if self._order_ledger is not None and hasattr(self._order_ledger, "adjudicate_cancellations"):
+            return self._order_ledger.adjudicate_cancellations(
+                report=report,
+                raw_events=raw_events,
+            )
+        if self._post_cancel_sink is not None:
+            return self._post_cancel_sink(report, raw_events)
+        return None
 
     def is_revoked(self, hull_name: str, slot_id: str) -> bool:
         canonical_hull = self._ingest.resolve_canonical_hull(hull_name)

@@ -22,6 +22,20 @@
 - `reason_code` (`str`): `SWELL_HS_EXCEEDED` / `LARS_RESONANCE_PERIOD` / `TETHER_SNAP_RISK` / `MASTER_ABORT_ORDER`。
 - 约束：一旦写入 SQLite `swell_tombstones` 表，该 `(canonical_hull_id, slot_id)` 永久封存，任何后续重放或世代回滚均不可将其重新激活。
 
+### 1.3 签派单与撤后处置 (`DispatchOrder` / `LineDisposition`)
+- **签派单请求** (`POST /api/rov/orders`)：
+  - `idempotency_key` (`str`，可选)：同一签单请求的重试身份；缺省时按请求体规范化内容生成 `REQ-<sha256前16位>`，若提供 `order_id` 则使用 `ORDER:<order_id>`。
+  - `items` (`list[dict]`，必填非空)：单内潜次行，每行接受 `hull_name`/`canonical_hull_id` 与 `slot_id`（另有 `deck_bay`、`depth_rating_m`、`start_utc`、`end_utc`、`line_id`、`note` 及候选溯源字段）；`hull_name` 经并查集映射为 `canonical_hull_id`，原始拼写随原单保留。
+  - `signer`、`deck`、`reason_summary`、`continuation_of`、`epoch_seq`/`active_version`/`config_hash`（缺省取激活指针）。
+- **原单不可变**：`dispatch_orders` 一行一单，`order_id` 主键、`idempotency_key` 唯一；签发时间 `issued_at_utc` 仅在首次成功签发时写入，重试命中同一键时原样返回存储行（同 `order_id`、同 `issued_at_utc`），不新增记账。原单 `items_json` 与 `order_digest` 永久保存实际签过的内容。
+- **提交时墓碑守卫**：签发事务在 `BEGIN IMMEDIATE` 内先查幂等键、再逐行查 `swell_tombstones`；任一潜次已被确认撤单则回滚并抛 `SLOT_TOMBSTONE_REVOKED`（`details.blocked_items` 列出全部受浪行），原单不落库。该检查不依赖检索期候选快照，因此撤单确认前已召回的候选同样无法签出受浪潜次。
+- **撤后处置**：晚到海况记录仍经 `SwellCancelRevService.process_cancellations`（`POST /api/rov/cancel`）进入；本批新插入墓碑的 `(canonical_hull_id, slot_id)` 命中已签单时，系统对该单**每一行**生成处置并追加写入 `order_line_dispositions` 与 `order_adjudications`：
+  - 命中墓碑：`verdict="WAVE_REVOKED"`（携带 `reason_code`/`cancel_seq`/`hs_meters`/`tp_seconds`/`revoked_at_utc`），`continuable=false`；
+  - 未命中：`verdict="RETAINED_CONTINUE"`，`reason_code="NO_SWELL_TOMBSTONE"`，`continuable=true`。
+  - 单级汇总：含部分受浪行为 `PARTIALLY_WAVE_AFFECTED`（一张单同时存在受浪潜次与照常作业潜次），全部受浪为 `FULLY_WAVE_AFFECTED`，无处置记录为 `NO_CANCEL_IMPACT`。
+  - 处置只追加、不改写原单；重复撤单批次（无新墓碑）不产生新处置批次；`adjudicate_pending` 按最新处置指纹对账，重复执行不重复记账。
+- **接续**：`GET` 台账视图的 `retained_items` 与 `POST /api/rov/orders/{order_id}/continue` 仅返回/签发 `RETAINED_CONTINUE`（且当前无墓碑）的潜次，接续单以 `continuation_of` 链接原单并使用确定性幂等键 `CONT-<order_id>`；无可沿用行时抛 `ERR_NO_RETAINABLE_ARRANGEMENT`。
+
 ## 2. 状态迁移与版本传播协议
 
 1. **配置指纹计算 (`config_hash`)**：
@@ -60,4 +74,7 @@
 | `ERR_SNAPSHOT_LINEAGE_CYCLE` | 400 | 世代谱系依赖出现环路 |
 | `ERR_POLICY_WEIGHT_UNITY` | 400 | 精排特征权重和未精确等于 `1.0000` |
 | `ERR_READONLY_STORAGE` | 400 | 持久化路径不可写时拒绝变更写入（只读回退仅可查询） |
+| `ERR_DISPATCH_ORDER_NOT_FOUND` | 400 | 查询/接续的签派单 `order_id` 不存在于台账 |
+| `ERR_NO_RETAINABLE_ARRANGEMENT` | 400 | 撤后裁定后该单已无任何可沿用潜次，无法签发接续单 |
+| `SLOT_TOMBSTONE_REVOKED` | 400 | 签单提交时某潜次已存在确认涌浪墓碑（含并发/晚到撤单与陈旧候选场景） |
 | `EMPTY_CANDIDATE_POOL` | 200 | 符合潜深/窗口且未被撤单的合法潜器池为空 |

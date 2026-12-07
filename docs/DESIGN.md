@@ -15,6 +15,7 @@
 | `dive_ready_rank` | Welford 稳健归一与批不变性就绪度排序 | `POST /api/rov/seek` 下游精排 | `src/subsea_rov_index/dive_ready_rank/` | `tests/test_dive_ready_rank.py` |
 | `rov_snap_registry` | 乐观锁世代切换/回滚、谱系消环与下游缓存联动失效 | `CLI switch`/`rollback` / `POST /api/rov/snap/*` | `src/subsea_rov_index/rov_snap_registry/` | `tests/test_rov_snap_registry.py` |
 | `rov_dispatch_log` | 绑定配置指纹的调度视图与撤单回滚凭证归档及原子导出 | `GET /api/rov/dispatch` | `src/subsea_rov_index/rov_dispatch_log/` | `tests/test_rov_dispatch_log.py` |
+| `dispatch_order` | 签派单幂等签发、原单不可变留档、晚到海况撤单的逐潜次撤后处置裁定与可沿用接续 | `POST /api/rov/orders`、`GET /api/rov/orders`、`POST /api/rov/cancel` 联动、`CLI order-sign/orders/order-continue` | `src/subsea_rov_index/dispatch_order/`（兼容扁平模块 `dispatch_order_ledger.py`、`dispatch_ledger.py`） | `tests/test_dispatch_order_ledger.py` |
 
 ## 3. 关键边界条件与防错设计
 | 边界场景 | 潜在风险 | 本项目设计策略 | 代码实现 | 验证测试 |
@@ -27,11 +28,15 @@
 | 倒排段分值与余弦分值量纲悬殊及甲板位置曝光偏置 | 单路分值放大垄断排序，尾工位高就绪潜器被压制 | RRF 秩次融合消除线性缩放偏置，裁剪 IPS 权重修正甲板位置倾向 | `src/subsea_rov_index/rov_window_seek/multipath_rrf.py` | `tests/test_rov_window_seek.py` |
 | 单条与混长填充批次推理分数不一致 | 批内临时统计随同行候选变化污染单船排序 | 锁定世代参考 Welford 分布并逐项应用有效掩码独立打分 | `src/subsea_rov_index/dive_ready_rank/welford_scorer.py` | `tests/test_dive_ready_rank.py` |
 | 政策参数或世代变更后下游缓存陈旧复用及谱系成环 | 读取旧海况阈值下的倒排段或回滚图死循环 | 非递归环检测拦截谱系环，基于 `config_hash` 自动淘汰跨模块陈旧缓存 | `src/subsea_rov_index/rov_snap_registry/epoch_controller.py` | `tests/test_rov_snap_registry.py` |
+| 晚到海况记录命中已签派单中的部分潜次 | 一张单混有受浪潜次与可作业潜次；直接作废整单会拖慢甲板接续，只删受浪行又会丢失原单签过的内容 | 原单 `dispatch_orders` 不可变留档；撤单入口在墓碑提交后驱动 `dispatch_order` 对每一行追加 `WAVE_REVOKED`/`RETAINED_CONTINUE` 处置，台账视图与接续单只放行未受浪行 | `src/subsea_rov_index/dispatch_order/`、`swell_cancel_rev/service.py` 钩子 | `tests/test_dispatch_order_ledger.py` |
+| 撤单确认与签单并发、检索候选早已召回 | 基于陈旧候选快照签出受浪潜次（TOCTOU） | 签单在 `BEGIN IMMEDIATE` 单事务内先查幂等键再查 `swell_tombstones`，命中即回滚并抛 `SLOT_TOMBSTONE_REVOKED`，候选分数与召回时刻不参与放行 | `core/rov_wal_store.py::sign_dispatch_order` | `tests/test_dispatch_order_ledger.py` |
+| 同一签单请求网络重试或并发重放 | 重复记账、`issued_at_utc` 被刷新、出现两张同内容单 | `idempotency_key` 唯一约束 + 事务内先查后写；重试返回存储原单（同 `order_id`/签发时间），8 线程并发重放仅一行 | `dispatch_order/service.py`、`core/rov_wal_store.py` | `tests/test_dispatch_order_ledger.py` |
 
 ## 4. 核心一致性与工程不变式
 - **版本单调与跨模块传播一致性**：每次世代切换或回滚在 SQLite WAL 单事务内递增 `active_version` 并生成规范化 SHA-256 `config_hash`，随即驱动 `depth_cell_seg`、`rov_window_seek` 与 `rov_dispatch_log` 清空旧指纹缓存并核验现行指纹。
 - **撤单墓碑不可逆与幂等重放**：已登记涌浪撤单墓碑的 `(canonical_hull_id, slot_id)` 永久进入拦截集合；重复下发历史增量或回滚到更早世代时，墓碑工位不得复活，重复 `seq` 增量保持幂等。
 - **批不变性与权重守恒**：精排权重在 `Decimal` 域校验精确和为 `1.0000`；同一候选潜器在单条评估与填充混合批次评估中的就绪分差值严格 `< 1e-9`。
+- **签派单不可变与撤后处置可追溯**：`dispatch_orders` 只插入不更新/删除，原单内容与摘要永久保留；撤后处置以追加行关联 `order_id`，重复撤单与重复对账不产生重复结论。签单幂等键保证同一请求重试返回同一 `order_id` 与同一 `issued_at_utc`；任何签出路径在提交事务内复核墓碑，受浪 `(canonical_hull_id, slot_id)` 一律不可签出。
 
 ## 5. 当前范围与运行边界
 - 纯 Python 3.11 标准库离线运行，持久化采用本地 SQLite WAL 与临时文件 `os.replace` 原子 JSON 导出，不依赖外部数据库或第三方算子包。
